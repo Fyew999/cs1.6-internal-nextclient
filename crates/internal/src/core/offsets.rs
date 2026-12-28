@@ -521,6 +521,10 @@ const G_LAST_FOV_SIG: AddrSig = AddrSig {
 const MSG_FUNC_SET_FOV_SIG: &str =
     "56 53 83 EC 24 8B 44 24 34 89 44 24 04 8B 44 24 38 89 04 24 E8 ? ? ? ? E8 ? ? ? ? 89 C3 A1 ? ? ? ? F3 0F 2C 70 0C";
 
+#[cfg(target_os = "windows")]
+const MSG_FUNC_SET_FOV_SIG: &str =
+    "55 8B EC 51 56 57 FF 75 0C FF 75 10 E8 ? ? ? ? 83 C4 08 E8 ? ? ? ? 8B 0D ? ? ? ? 8B F0 68 ? ? ? ? F3 0F 2C 79 0C";
+
 #[cfg(target_os = "linux")]
 const R_LOAD_SKYS_SIG: &str =
     "55 57 56 53 81 EC BC 00 00 00 65 A1 14 00 00 00 89 84 24 AC 00 00 00 31 C0 A1 ? ? ? ? 85 C0 75 6F";
@@ -819,14 +823,11 @@ impl Offsets {
                 resolve_sig_runtime(CLIENT_MODULE, client_bytes, &G_STUDIO_RENDERER_SIG);
             out.g_hud_fov = resolve_sig_runtime(CLIENT_MODULE, client_bytes, &G_HUD_FOV_SIG);
             out.g_last_fov = resolve_sig_runtime(CLIENT_MODULE, client_bytes, &G_LAST_FOV_SIG);
-            #[cfg(target_os = "linux")]
             if let Ok(pat) = parse_pattern(MSG_FUNC_SET_FOV_SIG)
                 && let Some(off) = scan_bytes(client_bytes, &pat)
             {
                 out.msg_func_set_fov = client_base + off;
             }
-            #[cfg(not(target_os = "linux"))]
-            let _ = client_base;
         }
 
         if let Some((hw_base, hw_bytes)) = platform::module_bytes(HW_MODULE) {
