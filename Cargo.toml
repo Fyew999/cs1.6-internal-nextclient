@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/internal",
+    "crates/tests",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+strip = true
+codegen-units = 1
+panic = "abort"
