@@ -70,7 +70,8 @@ pub fn is_scoped() -> bool {
 /// Shared scoped-state check combining `NoScope`, server `client.fov`, and `gHUD.m_iFOV`.
 #[inline]
 pub fn is_local_scoped(hud_fov_addr: usize) -> bool {
-    crate::features::visuals::is_noscope_active()
+    crate::hooks::set_fov::is_server_scoped()
+        || crate::features::visuals::is_noscope_active()
         || is_scoped()
         || (hud_fov_addr != 0 && {
             let cur_fov = unsafe { (hud_fov_addr as *const i32).read_volatile() };

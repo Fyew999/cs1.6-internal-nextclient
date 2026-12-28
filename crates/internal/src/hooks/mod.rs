@@ -3,6 +3,7 @@ pub mod create_move;
 pub mod netchan;
 pub mod post_run_cmd;
 pub mod render;
+pub mod set_fov;
 pub mod sound;
 pub mod studio;
 pub mod thirdperson;

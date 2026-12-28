@@ -312,6 +312,17 @@ impl EngineApi {
         Some(unsafe { f() })
     }
 
+    /// Clears the engine HUD crosshair sprite (e.g. sniper scope crosshair) via `pfnSetCrosshair`.
+    pub fn clear_crosshair(&self) {
+        let addr = unsafe { self.slot_addr(off::SET_CROSSHAIR) };
+        if addr == 0 {
+            return;
+        }
+        let f: unsafe extern "C" fn(i32, i32, i32, i32, i32, i32, i32, i32) =
+            unsafe { std::mem::transmute(addr) };
+        unsafe { f(0, 0, 0, 0, 0, 0, 0, 0) };
+    }
+
     pub fn cvar_float(&self, name: &str) -> Option<f32> {
         let addr = unsafe { self.slot_addr(off::GET_CVAR_FLOAT) };
         if addr == 0 {

@@ -88,6 +88,9 @@ fn ensure_hooks_installed(offsets: &Offsets) {
     if offsets.hud_post_run_cmd != 0 {
         let _ = crate::hooks::post_run_cmd::install(offsets);
     }
+    if offsets.msg_func_set_fov != 0 {
+        let _ = crate::hooks::set_fov::install(offsets);
+    }
 }
 
 pub fn init() -> bool {
@@ -245,6 +248,7 @@ pub fn shutdown() {
             crate::features::world_visuals::restore(&rt.offsets);
         }
     });
+    crate::hooks::set_fov::uninstall();
     crate::hooks::post_run_cmd::uninstall();
     crate::hooks::netchan::uninstall();
     crate::hooks::transparent::uninstall();

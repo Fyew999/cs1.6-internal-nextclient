@@ -64,14 +64,29 @@ pub fn render(ui: &Ui, cfg: &Config, offsets: &Offsets) {
         if cur_fov > 0 && cur_fov < 90 {
             SCOPED_ACTIVE.store(true, Ordering::Relaxed);
             unsafe { fov_ptr.write_volatile(90) };
-        } else if cur_fov == 0 || cur_fov > 90 || !crate::hooks::post_run_cmd::is_scoped() {
+            if offsets.g_last_fov != 0 {
+                unsafe { (offsets.g_last_fov as *mut f32).write_volatile(90.0) };
+            }
+            if let Some(api) = EngineApi::from_addr(offsets.g_engfuncs) {
+                api.clear_crosshair();
+            }
+        } else if cur_fov == 0
+            || cur_fov > 90
+            || (!crate::hooks::set_fov::is_server_scoped()
+                && !crate::hooks::post_run_cmd::is_scoped())
+        {
             SCOPED_ACTIVE.store(false, Ordering::Relaxed);
         }
     } else {
-        SCOPED_ACTIVE.store(crate::hooks::post_run_cmd::is_scoped(), Ordering::Relaxed);
+        SCOPED_ACTIVE.store(
+            crate::hooks::set_fov::is_server_scoped() || crate::hooks::post_run_cmd::is_scoped(),
+            Ordering::Relaxed,
+        );
     }
 
-    if SCOPED_ACTIVE.load(Ordering::Relaxed) {
+    let scoped_now =
+        crate::hooks::set_fov::is_server_scoped() || SCOPED_ACTIVE.load(Ordering::Relaxed);
+    if scoped_now {
         let [w, h] = ui.io().display_size;
         if w > 0.0 && h > 0.0 {
             let dl = ui.get_background_draw_list();
