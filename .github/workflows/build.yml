@@ -15,7 +15,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib libc6-dev-i386:native libc6-dev-i386
+          sudo apt-get install -y gcc-multilib g++-multilib libc6-dev-i386
 
       - name: Install Rust i686 target
         run: |
