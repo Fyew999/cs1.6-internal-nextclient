@@ -1,0 +1,39 @@
+name: build-check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  linux-i686:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install 32-bit toolchain
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib libc6-dev-i386:native libc6-dev-i386
+
+      - name: Install Rust i686 target
+        run: |
+          rustup target add i686-unknown-linux-gnu
+
+      - name: cargo check
+        run: cargo check -p simona-cs16 --target i686-unknown-linux-gnu
+
+      - name: cargo test
+        run: cargo test --workspace --target i686-unknown-linux-gnu
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --target i686-unknown-linux-gnu -- -D warnings
+
+      - name: cargo xtask build linux
+        run: cargo xtask build linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libsimona_cs16
+          path: dist/libsimona_cs16.so

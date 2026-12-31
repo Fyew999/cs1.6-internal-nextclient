@@ -479,6 +479,83 @@ pub const CLIENT_MODULE: &str = "client.so";
 #[cfg(target_os = "windows")]
 pub const CLIENT_MODULE: &str = "client.dll";
 
+/// Detects the NextClient 2.6 Linux build, which exports its globals and uses a distinct
+/// opcode layout from Steam 8684 while preserving the 8684 version string.
+#[cfg(target_os = "linux")]
+pub fn is_nextclient() -> bool {
+    platform::find_export(CLIENT_MODULE, "g_PlayerExtraInfo").is_some()
+        && platform::find_export(CLIENT_MODULE, "g_StudioRenderer").is_some()
+}
+
+#[cfg(target_os = "linux")]
+const NC_PMOVE_SIG: AddrSig = AddrSig {
+    // `PM_Jump`: `sub $0x1c,%esp; mov 0x0,%eax; mov 0xd0(%eax),%edx`.
+    pattern: "83 EC 1C A1 ? ? ? ? 8B 90 D0 00 00 00",
+    operand_offset: 3,
+    adjust: 0,
+};
+
+#[cfg(target_os = "linux")]
+const NC_G_ENGFUNCS_SIG: AddrSig = AddrSig {
+    // `Initialize`: `cmp $0x218,%eax; ... cmpl $7,0x1024(%esp); mov %edx,0x0(%eax)`.
+    pattern: "3D 18 02 00 00 72 E5 8B 14 02 31 DB 83 BC 24 24 10 00 00 07 89 90 ? ? ? ? 74",
+    operand_offset: 25,
+    adjust: 0,
+};
+
+#[cfg(target_os = "linux")]
+const NC_MSG_FUNC_SET_FOV_SIG: &str =
+    "53 83 EC 38 8B 44 24 44 89 44 24 04 8B 44 24 48 89 04 24 E8 ? ? ? ? E8 ? ? ? ? 89 C3 A1 ? ? ? ? F3 0F 10 40 0C";
+
+#[cfg(target_os = "linux")]
+const NC_G_HUD_FOV_SIG: AddrSig = AddrSig {
+    // `__MsgFunc_SetFOV`: `fsts g_lastFOV; ... mov %ebx,0x54` (CHud::m_iFOV).
+    pattern: "74 48 39 C3 89 1D ? ? ? ? 74 47 89 44 24 2C",
+    operand_offset: 6,
+    adjust: 0,
+};
+
+#[cfg(target_os = "linux")]
+const NC_G_LAST_FOV_SIG: AddrSig = AddrSig {
+    pattern: "89 5C 24 2C 85 DB DB 44 24 2C F3 0F 2C 44 24 28 D9 15 ? ? ? ? 74",
+    operand_offset: 17,
+    adjust: 0,
+};
+
+#[cfg(target_os = "linux")]
+const NC_G_WORLD_TO_SCREEN_SIG: AddrSig = AddrSig {
+    // Tail epilogue unique to `ScreenTransform` (WorldTransform uses `jnp` instead of `jp; je`).
+    pattern: "D9 EE D9 C9 DB E9 DD D9 7A 02 74 1B D8 3D ? ? ? ? DC CA D9 CA D9 1A D8 C9 D9 5A 04",
+    operand_offset: 16,
+    adjust: 0,
+};
+
+#[cfg(target_os = "linux")]
+const NC_G_SCREENFADE_SIG: AddrSig = AddrSig {
+    // `V_FadeAlpha`: `fldl now; flds screenfade.fadeReset; fxch; fucomi; fstp; mov flags,%edx`.
+    pattern: "83 EC 14 DD 05 ? ? ? ? D9 05 ? ? ? ? D9 C9 DB E9 DD D9 8B 15 ? ? ? ? 76",
+    operand_offset: 8,
+    adjust: -0x0C,
+};
+
+#[cfg(target_os = "linux")]
+const NC_S_START_DYNAMIC_SOUND_SIG: &str =
+    "81 EC AC 00 00 00 A1 ? ? ? ? 89 9C 24 9C 00 00 00 8B 9C 24 C8 00 00 00";
+
+#[cfg(target_os = "linux")]
+const NC_NETCHAN_CAN_PACKET_SIG: AddrSig = AddrSig {
+    pattern: "D9 05 ? ? ? ? D9 EE D9 C9 8B 44 24 04 DF E9 DD D8 7A 02",
+    operand_offset: 2,
+    adjust: 0,
+};
+
+#[cfg(target_os = "linux")]
+const NC_CLS_NETCHAN_SIG: AddrSig = AddrSig {
+    pattern: "C7 04 24 ? ? ? ? E8 ? ? ? ? 85 C0 0F 84 ? ? ? ? 8B 15",
+    operand_offset: 3,
+    adjust: 0,
+};
+
 #[cfg(target_os = "linux")]
 const S_START_DYNAMIC_SOUND_SIG: &str =
     "83 EC 0C 83 3D ? ? ? ? 00 D9 44 24 20 89 1C 24 8B 44 24 10 89 74 24 04 8B 54 24 14";
@@ -794,8 +871,83 @@ pub struct Offsets {
     pub g_studio_renderer: usize,
 }
 
+#[cfg(target_os = "linux")]
 impl Offsets {
+    /// Resolves the NextClient 2.6 Linux build via its exported globals plus verified
+    /// instruction patterns. Returns `None` when the expected symbols are absent.
+    fn resolve_nextclient() -> Option<Self> {
+        let mut out = Self {
+            cl_create_move: platform::find_export(CLIENT_MODULE, "CL_CreateMove")?,
+            v_calc_refdef: platform::find_export(CLIENT_MODULE, "V_CalcRefdef").unwrap_or(0),
+            hud_post_run_cmd: platform::find_export(CLIENT_MODULE, "HUD_PostRunCmd").unwrap_or(0),
+            cl_is_third_person: platform::find_export(CLIENT_MODULE, "CL_IsThirdPerson").unwrap_or(0),
+            hud_draw_transparent_triangles: platform::find_export(
+                CLIENT_MODULE,
+                "HUD_DrawTransparentTriangles",
+            )
+            .unwrap_or(0),
+            g_player_extra_info: platform::find_export(CLIENT_MODULE, "g_PlayerExtraInfo")?,
+            g_last_fov: platform::find_export(CLIENT_MODULE, "g_lastFOV")?,
+            g_studio_renderer: platform::find_export(CLIENT_MODULE, "g_StudioRenderer")?,
+            studio_interface: platform::find_export(CLIENT_MODULE, "IEngineStudio")?,
+            engine_studio_interface: platform::find_export(CLIENT_MODULE, "IEngineStudio")?,
+            ..Self::default()
+        };
+        // CHud::MsgFunc_SetFOV writes m_iFOV at CHud+0x54.
+        out.g_hud_fov = platform::find_export(CLIENT_MODULE, "gHUD").unwrap_or(0) + 0x54;
+
+        if let Some((client_base, client_bytes)) = platform::module_bytes(CLIENT_MODULE) {
+            out.pmove_ptr_addr = resolve_sig_runtime(CLIENT_MODULE, client_bytes, &NC_PMOVE_SIG);
+            out.g_engfuncs = resolve_sig_runtime(CLIENT_MODULE, client_bytes, &NC_G_ENGFUNCS_SIG);
+            out.g_hud_fov = resolve_sig_runtime(CLIENT_MODULE, client_bytes, &NC_G_HUD_FOV_SIG);
+            if out.g_hud_fov == 0 {
+                out.g_hud_fov = platform::find_export(CLIENT_MODULE, "gHUD").unwrap_or(0) + 0x54;
+            }
+            let lf = resolve_sig_runtime(CLIENT_MODULE, client_bytes, &NC_G_LAST_FOV_SIG);
+            if lf != 0 {
+                out.g_last_fov = lf;
+            }
+            if let Ok(pat) = parse_pattern(NC_MSG_FUNC_SET_FOV_SIG)
+                && let Some(off) = scan_bytes(client_bytes, &pat)
+            {
+                out.msg_func_set_fov = client_base + off;
+            }
+        }
+
+        if let Some((hw_base, hw_bytes)) = platform::module_bytes(HW_MODULE) {
+            out.g_world_to_screen =
+                resolve_sig_runtime(HW_MODULE, hw_bytes, &NC_G_WORLD_TO_SCREEN_SIG);
+            out.g_screenfade = resolve_sig_runtime(HW_MODULE, hw_bytes, &NC_G_SCREENFADE_SIG);
+            if let Ok(pat) = parse_pattern(NC_S_START_DYNAMIC_SOUND_SIG)
+                && let Some(off) = scan_bytes(hw_bytes, &pat)
+            {
+                out.s_start_dynamic_sound = hw_base + off;
+            }
+            out.netchan_can_packet =
+                resolve_sig_runtime(HW_MODULE, hw_bytes, &NC_NETCHAN_CAN_PACKET_SIG);
+            out.cls_netchan = resolve_sig_runtime(HW_MODULE, hw_bytes, &NC_CLS_NETCHAN_SIG);
+        }
+        Some(out)
+    }
+}
+
+impl Offsets {
+    #[cfg(target_os = "linux")]
     pub fn resolve_all() -> Self {
+        if is_nextclient()
+            && let Some(nc) = Self::resolve_nextclient()
+        {
+            return nc;
+        }
+        Self::resolve_steam()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn resolve_all() -> Self {
+        Self::resolve_steam()
+    }
+
+    fn resolve_steam() -> Self {
         let mut out = Self {
             cl_create_move: platform::find_export(CLIENT_MODULE, "CL_CreateMove").unwrap_or(0),
             v_calc_refdef: platform::find_export(CLIENT_MODULE, "V_CalcRefdef").unwrap_or(0),
