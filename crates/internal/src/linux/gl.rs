@@ -409,6 +409,14 @@ pub fn install_hooks() -> bool {
         return true;
     }
 
+    // With LD_PRELOAD our .init_array can run before libSDL2 is mapped. Force SDL2
+    // into the link map first so dl_iterate_phdr sees its PLT/GOT entries.
+    unsafe {
+        let h = dlopen(c"libSDL2-2.0.so.0".as_ptr(), RTLD_NOLOAD | RTLD_LAZY);
+        if h.is_null() {
+            let _ = dlopen(c"libSDL2-2.0.so.0".as_ptr(), RTLD_LAZY);
+        }
+    }
     resolve_real_symbols();
     capture_game_cursor_state();
     let hooks = [
@@ -481,6 +489,23 @@ pub fn uninstall_hooks() {
 // Auto-activate on shared library load (`dlopen` or `LD_PRELOAD`).
 extern "C" fn on_library_load() {
     let _ = crate::core::runtime::init();
+    // Under LD_PRELOAD our constructor can precede hl_linux and libSDL2 in the link
+    // map, so dl_iterate_phdr finds no game PLT/GOT to patch. Retry until both are
+    // mapped, bounded to avoid a spinning background thread.
+    std::thread::spawn(|| {
+        for _ in 0..300 {
+            if HOOKS_ACTIVE.load(Ordering::Acquire) {
+                return;
+            }
+            if !REAL_SDL_SWAP.lock().map(|g| *g == 0).unwrap_or(true) {
+                let _ = install_hooks();
+                if HOOKS_ACTIVE.load(Ordering::Acquire) {
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
 }
 
 extern "C" fn on_library_unload() {
